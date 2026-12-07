@@ -1,0 +1,125 @@
+package main
+
+import (
+	"bufio"
+	"embed"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"sayme/internal/ai"
+	"sayme/internal/auth"
+	"sayme/internal/handlers"
+	"sayme/internal/store"
+)
+
+//go:embed static/*
+var staticFiles embed.FS
+
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		idx := strings.Index(line, "=")
+		if idx <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:idx])
+		val := strings.TrimSpace(line[idx+1:])
+		val = strings.Trim(val, `"'`)
+		if os.Getenv(key) == "" && val != "" {
+			_ = os.Setenv(key, val)
+		}
+	}
+}
+
+func main() {
+	loadDotEnv(".env")
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	dataDir := os.Getenv("DATA_DIR")
+	if dataDir == "" {
+		dataDir = "./data"
+	}
+	uploadDir := os.Getenv("UPLOAD_DIR")
+	if uploadDir == "" {
+		uploadDir = "./uploads"
+	}
+	devMode := os.Getenv("DEV_MODE") != "false"
+	adminKey := os.Getenv("ADMIN_KEY")
+
+	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
+		log.Fatalf("failed to create upload dir: %v", err)
+	}
+
+	st, err := store.New(filepath.Join(dataDir, "db.json"))
+	if err != nil {
+		log.Fatalf("failed to initialize store: %v", err)
+	}
+
+	authSvc := auth.NewService()
+	mod := ai.NewModerator()
+	api := handlers.NewAPI(st, authSvc, mod, uploadDir, devMode, adminKey)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/health", api.Health)
+
+	mux.HandleFunc("/api/auth/send-code", api.SendEmailCode)
+	mux.HandleFunc("/api/auth/register", api.Register)
+	mux.HandleFunc("/api/auth/login", api.Login)
+	mux.HandleFunc("/api/auth/logout", api.Logout)
+	mux.HandleFunc("/api/me", api.Me)
+
+	mux.HandleFunc("/api/settings", api.UpdateSettings)
+	mux.HandleFunc("/api/profile", api.UpdateProfile)
+	mux.HandleFunc("/api/users", api.ListUsers)
+	mux.HandleFunc("/api/posts", api.Posts)
+	mux.HandleFunc("/api/posts/like", api.ToggleLike)
+	mux.HandleFunc("/api/posts/reply", api.AddReply)
+	mux.HandleFunc("/api/chats", api.Chats)
+	mux.HandleFunc("/api/reports", api.Reports)
+
+	mux.HandleFunc("/api/admin/set-role", api.AdminSetRole)
+	mux.HandleFunc("/api/admin/ban", api.AdminBan)
+
+	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(uploadDir))))
+
+	subFS, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		log.Fatalf("failed to load embedded static fs: %v", err)
+	}
+	mux.Handle("/", http.FileServer(http.FS(subFS)))
+
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	log.Printf("SayMe server running on http://0.0.0.0:%s (data: %s)", port, dataDir)
+	if os.Getenv("RESEND_API_KEY") != "" {
+		log.Printf("Resend HTTPS email enabled")
+	} else if os.Getenv("SMTP_HOST") != "" {
+		log.Printf("SMTP email enabled via %s", os.Getenv("SMTP_HOST"))
+	} else {
+		log.Printf("Email not configured -> devCode mode active")
+	}
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatalf("server error: %v", err)
+	}
+}
