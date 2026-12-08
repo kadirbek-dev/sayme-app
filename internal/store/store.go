@@ -179,6 +179,11 @@ func (s *Store) SetUserRole(userID, role string) (models.User, error) {
 	}
 	u.Role = role
 	s.db.Users[userID] = u
+	for i := range s.db.Posts {
+		if s.db.Posts[i].AuthorID == u.ID {
+			s.db.Posts[i].AuthorRole = role
+		}
+	}
 	if err := s.saveLocked(); err != nil {
 		return models.User{}, err
 	}
@@ -193,8 +198,36 @@ func (s *Store) SetUserBan(userID string, banned bool, reason string) (models.Us
 		return models.User{}, errors.New("user not found")
 	}
 	u.IsBanned = banned
+	u.UnderReview = false
 	u.BanReason = reason
+	if !banned {
+		u.Strikes = 0
+		u.BanReason = ""
+	}
 	s.db.Users[userID] = u
+	if err := s.saveLocked(); err != nil {
+		return models.User{}, err
+	}
+	return u, nil
+}
+
+func (s *Store) ClearReview(userID string) (models.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.db.Users[userID]
+	if !ok {
+		return models.User{}, errors.New("user not found")
+	}
+	u.UnderReview = false
+	u.IsBanned = false
+	u.Strikes = 0
+	u.BanReason = ""
+	s.db.Users[userID] = u
+	for i := range s.db.Reports {
+		if s.db.Reports[i].TargetUserID == userID && s.db.Reports[i].Status == "pending" {
+			s.db.Reports[i].Status = "reviewed"
+		}
+	}
 	if err := s.saveLocked(); err != nil {
 		return models.User{}, err
 	}
@@ -212,6 +245,9 @@ func (s *Store) ListUsers(excludeID string) []models.PublicUser {
 		out = append(out, u.Public())
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].UnderReview != out[j].UnderReview {
+			return out[i].UnderReview
+		}
 		if out[i].Role != out[j].Role {
 			return out[i].Role == "psychologist"
 		}
@@ -303,19 +339,27 @@ func (s *Store) AddMessage(msg models.ChatMessage) error {
 	return s.saveLocked()
 }
 
+// CreateReport saves a report with screenshot and sends the target user to review after 3 reports.
 func (s *Store) CreateReport(rep models.Report) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.db.Reports = append([]models.Report{rep}, s.db.Reports...)
 	if target, ok := s.db.Users[rep.TargetUserID]; ok {
 		target.Strikes++
-		if target.Strikes >= 5 {
-			target.IsBanned = true
-			target.BanReason = "Превышен порог жалоб сообщества / Қауымдастық шағымдарының шегінен асты"
+		if target.Strikes >= 3 && !target.IsBanned {
+			target.UnderReview = true
 		}
 		s.db.Users[rep.TargetUserID] = target
 	}
 	return s.saveLocked()
+}
+
+func (s *Store) ListAllReports() []models.Report {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]models.Report, len(s.db.Reports))
+	copy(out, s.db.Reports)
+	return out
 }
 
 func (s *Store) ListReportsByReporter(reporterID string) []models.Report {

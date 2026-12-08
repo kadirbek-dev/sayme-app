@@ -17,22 +17,24 @@ import (
 )
 
 type API struct {
-	Store     *store.Store
-	Auth      *auth.Service
-	Moderator *ai.Moderator
-	UploadDir string
-	DevMode   bool
-	AdminKey  string
+	Store      *store.Store
+	Auth       *auth.Service
+	Moderator  *ai.Moderator
+	UploadDir  string
+	DevMode    bool
+	AdminKey   string
+	AdminEmail string
 }
 
-func NewAPI(s *store.Store, a *auth.Service, m *ai.Moderator, uploadDir string, devMode bool, adminKey string) *API {
+func NewAPI(s *store.Store, a *auth.Service, m *ai.Moderator, uploadDir string, devMode bool, adminKey, adminEmail string) *API {
 	return &API{
-		Store:     s,
-		Auth:      a,
-		Moderator: m,
-		UploadDir: uploadDir,
-		DevMode:   devMode,
-		AdminKey:  adminKey,
+		Store:      s,
+		Auth:       a,
+		Moderator:  m,
+		UploadDir:  uploadDir,
+		DevMode:    devMode,
+		AdminKey:   adminKey,
+		AdminEmail: strings.ToLower(strings.TrimSpace(adminEmail)),
 	}
 }
 
@@ -47,10 +49,15 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 }
 
 func (api *API) Health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{
-		"status":  "ok",
-		"service": "sayme",
-	})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "sayme"})
+}
+
+func (api *API) applyAdminEmailIfMatch(u models.User) models.User {
+	if api.AdminEmail != "" && strings.ToLower(u.Email) == api.AdminEmail && u.Role != "admin" {
+		u.Role = "admin"
+		_ = api.Store.UpdateUser(u)
+	}
+	return u
 }
 
 func (api *API) currentUser(r *http.Request) (models.User, bool) {
@@ -71,7 +78,21 @@ func (api *API) currentUser(r *http.Request) (models.User, bool) {
 	if err != nil {
 		return models.User{}, false
 	}
-	return api.Store.GetUserByID(userID)
+	u, ok := api.Store.GetUserByID(userID)
+	if !ok {
+		return models.User{}, false
+	}
+	return api.applyAdminEmailIfMatch(u), true
+}
+
+func (api *API) isRestricted(u models.User) (bool, string) {
+	if u.IsBanned {
+		return true, "Аккаунт заблокирован / Аккаунт бұғатталған"
+	}
+	if u.UnderReview {
+		return true, "Аккаунт на проверке после 3 жалоб / Аккаунт 3 шағымнан кейін тексерісте"
+	}
+	return false, ""
 }
 
 func (api *API) setSessionCookie(w http.ResponseWriter, token string) {
@@ -113,7 +134,7 @@ func (api *API) SendEmailCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := auth.SendVerificationEmail(email, code); err != nil {
-		writeErr(w, http.StatusInternalServerError, "failed to send email")
+		writeErr(w, http.StatusInternalServerError, "failed to send email: "+err.Error())
 		return
 	}
 
@@ -124,7 +145,6 @@ func (api *API) SendEmailCode(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// Register creates a regular user ("user") only; psychologists are promoted via admin endpoint.
 func (api *API) Register(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -174,12 +194,17 @@ func (api *API) Register(w http.ResponseWriter, r *http.Request) {
 		lang = "kk"
 	}
 
+	role := "user"
+	if api.AdminEmail != "" && email == api.AdminEmail {
+		role = "admin"
+	}
+
 	u := models.User{
 		ID:           auth.RandomID("usr"),
 		Email:        email,
 		Username:     username,
 		PasswordHash: hash,
-		Role:         "user",
+		Role:         role,
 		Bio:          "",
 		Language:     lang,
 		Theme:        "light-pink",
@@ -214,6 +239,7 @@ func (api *API) Login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "Неверный email или пароль / Email немесе құпия сөз қате")
 		return
 	}
+	u = api.applyAdminEmailIfMatch(u)
 	token := api.Auth.SignToken(u.ID, 30*24*time.Hour)
 	api.setSessionCookie(w, token)
 	u.PasswordHash = ""
@@ -279,8 +305,8 @@ func (api *API) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	if u.IsBanned {
-		writeErr(w, http.StatusForbidden, "Аккаунт заблокирован / Аккаунт бұғатталған")
+	if blocked, msg := api.isRestricted(u); blocked {
+		writeErr(w, http.StatusForbidden, msg)
 		return
 	}
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
@@ -375,8 +401,8 @@ func (api *API) Posts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if u.IsBanned {
-		writeErr(w, http.StatusForbidden, "Аккаунт заблокирован / Аккаунт бұғатталған")
+	if blocked, msg := api.isRestricted(u); blocked {
+		writeErr(w, http.StatusForbidden, msg)
 		return
 	}
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
@@ -471,8 +497,8 @@ func (api *API) AddReply(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	if u.IsBanned {
-		writeErr(w, http.StatusForbidden, "Аккаунт заблокирован / Аккаунт бұғатталған")
+	if blocked, msg := api.isRestricted(u); blocked {
+		writeErr(w, http.StatusForbidden, msg)
 		return
 	}
 	var req struct {
@@ -524,8 +550,8 @@ func (api *API) Chats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if u.IsBanned {
-		writeErr(w, http.StatusForbidden, "Аккаунт заблокирован / Аккаунт бұғатталған")
+	if blocked, msg := api.isRestricted(u); blocked {
+		writeErr(w, http.StatusForbidden, msg)
 		return
 	}
 	var req struct {
@@ -565,48 +591,85 @@ func (api *API) Reports(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		writeJSON(w, http.StatusOK, map[string]any{
+		resp := map[string]any{
 			"filedByMe": api.Store.ListReportsByReporter(u.ID),
 			"againstMe": api.Store.ListReportsAgainstUser(u.ID),
-		})
+		}
+		if u.Role == "admin" {
+			resp["allReports"] = api.Store.ListAllReports()
+		}
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	var req struct {
-		TargetUserID string `json:"targetUserId"`
-		TargetPostID string `json:"targetPostId"`
-		Reason       string `json:"reason"`
-		Details      string `json:"details"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+
+	if err := r.ParseMultipartForm(10 << 20); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid multipart form")
 		return
 	}
-	if req.TargetUserID == "" || strings.TrimSpace(req.Reason) == "" {
+
+	targetUserID := strings.TrimSpace(r.FormValue("targetUserId"))
+	reason := strings.TrimSpace(r.FormValue("reason"))
+	details := strings.TrimSpace(r.FormValue("details"))
+	targetPostID := strings.TrimSpace(r.FormValue("targetPostId"))
+
+	if targetUserID == "" || reason == "" {
 		writeErr(w, http.StatusBadRequest, "Выберите пользователя и причину / Пайдаланушы мен себепті таңдаңыз")
 		return
 	}
-	if req.TargetUserID == u.ID {
+	if targetUserID == u.ID {
 		writeErr(w, http.StatusBadRequest, "Нельзя пожаловаться на себя / Өзіңізге шағымдануға болмайды")
 		return
 	}
-	target, exists := api.Store.GetUserByID(req.TargetUserID)
+	target, exists := api.Store.GetUserByID(targetUserID)
 	if !exists {
 		writeErr(w, http.StatusNotFound, "target user not found")
 		return
 	}
+
+	// Screenshot is mandatory for reports
+	file, _, err := r.FormFile("screenshot")
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "Прикрепите скриншот нарушения / Бұзушылық скриншотын тіркеңіз")
+		return
+	}
+	defer file.Close()
+
+	imgBytes, readErr := io.ReadAll(io.LimitReader(file, 8<<20))
+	if readErr != nil {
+		writeErr(w, http.StatusBadRequest, "failed to read screenshot")
+		return
+	}
+	mimeType := http.DetectContentType(imgBytes)
+	if !strings.HasPrefix(mimeType, "image/") {
+		writeErr(w, http.StatusBadRequest, "Скриншот должен быть изображением / Скриншот сурет болуы тиіс")
+		return
+	}
+	ext := ".jpg"
+	if strings.Contains(mimeType, "png") {
+		ext = ".png"
+	} else if strings.Contains(mimeType, "webp") {
+		ext = ".webp"
+	}
+	filename := auth.RandomID("rep") + ext
+	if err := os.WriteFile(filepath.Join(api.UploadDir, filename), imgBytes, 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to save screenshot")
+		return
+	}
+
 	rep := models.Report{
 		ID:               auth.RandomID("rep"),
 		ReporterID:       u.ID,
 		ReporterUsername: u.Username,
 		TargetUserID:     target.ID,
 		TargetUsername:   target.Username,
-		TargetPostID:     req.TargetPostID,
-		Reason:           strings.TrimSpace(req.Reason),
-		Details:          strings.TrimSpace(req.Details),
+		TargetPostID:     targetPostID,
+		Reason:           reason,
+		Details:          details,
+		ScreenshotURL:    "/uploads/" + filename,
 		Status:           "pending",
 		CreatedAt:        time.Now(),
 	}
@@ -618,6 +681,9 @@ func (api *API) Reports(w http.ResponseWriter, r *http.Request) {
 }
 
 func (api *API) isAdmin(r *http.Request) bool {
+	if u, ok := api.currentUser(r); ok && u.Role == "admin" {
+		return true
+	}
 	if api.AdminKey == "" {
 		return false
 	}
@@ -625,57 +691,45 @@ func (api *API) isAdmin(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(given), []byte(api.AdminKey)) == 1
 }
 
-// POST /api/admin/set-role (promote verified psychologists manually)
-func (api *API) AdminSetRole(w http.ResponseWriter, r *http.Request) {
+// POST /api/admin/action (ban, clear_review, make_psychologist, make_user)
+func (api *API) AdminAction(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if !api.isAdmin(r) {
-		writeErr(w, http.StatusForbidden, "admin key required")
+		writeErr(w, http.StatusForbidden, "admin access required")
 		return
 	}
 	var req struct {
 		UserID string `json:"userId"`
-		Role   string `json:"role"` // "user" or "psychologist"
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
-		return
-	}
-	if req.Role != "user" && req.Role != "psychologist" {
-		writeErr(w, http.StatusBadRequest, "role must be user or psychologist")
-		return
-	}
-	u, err := api.Store.SetUserRole(req.UserID, req.Role)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, err.Error())
-		return
-	}
-	u.PasswordHash = ""
-	writeJSON(w, http.StatusOK, u)
-}
-
-// POST /api/admin/ban
-func (api *API) AdminBan(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if !api.isAdmin(r) {
-		writeErr(w, http.StatusForbidden, "admin key required")
-		return
-	}
-	var req struct {
-		UserID string `json:"userId"`
-		Banned bool   `json:"banned"`
+		Action string `json:"action"` // "ban", "clear_review", "make_psychologist", "make_user"
 		Reason string `json:"reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json")
 		return
 	}
-	u, err := api.Store.SetUserBan(req.UserID, req.Banned, req.Reason)
+
+	var u models.User
+	var err error
+	switch req.Action {
+	case "ban":
+		reason := req.Reason
+		if reason == "" {
+			reason = "Заблокирован администратором / Әкімші бұғаттады"
+		}
+		u, err = api.Store.SetUserBan(req.UserID, true, reason)
+	case "clear_review":
+		u, err = api.Store.ClearReview(req.UserID)
+	case "make_psychologist":
+		u, err = api.Store.SetUserRole(req.UserID, "psychologist")
+	case "make_user":
+		u, err = api.Store.SetUserRole(req.UserID, "user")
+	default:
+		writeErr(w, http.StatusBadRequest, "unknown action")
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return

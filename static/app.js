@@ -67,6 +67,15 @@
       writeMessage: "Написать",
       userPostsTitle: "Публикации пользователя",
       noBioYet: "Пользователь пока не добавил описание",
+      attachScreenshot: "Прикрепить скриншот нарушения (обязательно)",
+      adminPanelTitle: "Панель администратора",
+      adminPanelDesc: "Пользователи с 3+ жалобами автоматически попадают сюда на проверку.",
+      adminUsersTitle: "Аккаунты на проверке и участники",
+      adminReportsTitle: "Все жалобы со скриншотами",
+      adminBadge: "Админ",
+      underReviewText: "Аккаунт на проверке после 3 жалоб. Публикации и чаты временно ограничены.",
+      bannedText: "Аккаунт заблокирован администратором.",
+      needScreenshot: "Прикрепите скриншот нарушения",
     },
     kk: {
       authSubtitle: "Психологиялық қолдау мен жылы қарым-қатынас кеңістігі",
@@ -135,6 +144,15 @@
       writeMessage: "Жазу",
       userPostsTitle: "Пайдаланушы жазбалары",
       noBioYet: "Пайдаланушы әзірге сипаттама қоспаған",
+      attachScreenshot: "Бұзушылық скриншотын тіркеу (міндетті)",
+      adminPanelTitle: "Әкімші панелі",
+      adminPanelDesc: "3+ шағымы бар пайдаланушылар автоматты түрде тексеріске түседі.",
+      adminUsersTitle: "Тексерістегі аккаунттар және қатысушылар",
+      adminReportsTitle: "Скриншоттары бар барлық шағымдар",
+      adminBadge: "Әкімші",
+      underReviewText: "Аккаунт 3 шағымнан кейін тексерісте. Жазбалар мен чаттар уақытша шектелген.",
+      bannedText: "Аккаунтты әкімші бұғаттады.",
+      needScreenshot: "Бұзушылық скриншотын тіркеңіз",
     },
   };
 
@@ -516,6 +534,65 @@
     sel.innerHTML = state.users.map((u) => `<option value="${escapeHTML(u.id)}">@${escapeHTML(u.username)}</option>`).join("");
   }
 
+  function renderAdminPanel() {
+    const panel = $("#admin-panel");
+    if (!panel || !state.user || state.user.role !== "admin") {
+      if (panel) panel.classList.add("hidden");
+      return;
+    }
+    panel.classList.remove("hidden");
+
+    const usersBox = $("#admin-users-list");
+    usersBox.innerHTML = state.users.length
+      ? state.users.map((u) => {
+          const statusBadge = u.isBanned
+            ? `<span class="badge" style="color:var(--danger)">BAN</span>`
+            : (u.underReview ? `<span class="badge" style="color:var(--danger)">На проверке (${u.strikes})</span>` : `<span class="badge">${u.strikes || 0} жалоб</span>`);
+          const roleLabel = u.role === "psychologist" ? t("psychBadge") : t("userBadge");
+          return `
+            <div class="report-item" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+              <div>
+                <strong>@${escapeHTML(u.username)}</strong> (${roleLabel}) ${statusBadge}
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-soft btn-sm admin-act-btn" data-uid="${escapeHTML(u.id)}" data-act="clear_review">Снять проверку</button>
+                <button type="button" class="btn btn-soft btn-sm admin-act-btn" data-uid="${escapeHTML(u.id)}" data-act="${u.role === "psychologist" ? "make_user" : "make_psychologist"}">${u.role === "psychologist" ? "Снять психолога" : "Сделать психологом"}</button>
+                <button type="button" class="btn btn-primary btn-sm admin-act-btn" data-uid="${escapeHTML(u.id)}" data-act="ban">Бан</button>
+              </div>
+            </div>`;
+        }).join("")
+      : `<p class="muted-text">${t("noReportTargets")}</p>`;
+
+    usersBox.querySelectorAll(".admin-act-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await api("/api/admin/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ userId: btn.dataset.uid, action: btn.dataset.act }),
+          });
+          toast("Готово");
+          await loadUsers();
+          await loadReports();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+
+    const allReps = (state.reports && state.reports.allReports) || [];
+    const repsBox = $("#admin-reports-list");
+    repsBox.innerHTML = allReps.length
+      ? allReps.map((r) => `
+          <div class="report-item">
+            <div><strong>@${escapeHTML(r.reporterUsername)}</strong> → <strong>@${escapeHTML(r.targetUsername)}</strong> (${escapeHTML(r.reason)})</div>
+            <div class="muted-text">${escapeHTML(r.details || "")} · ${formatTime(r.createdAt)}</div>
+            ${r.screenshotUrl ? `<a href="${escapeHTML(r.screenshotUrl)}" target="_blank" rel="noopener"><img src="${escapeHTML(r.screenshotUrl)}" alt="screenshot" style="max-width:220px;max-height:160px;border-radius:10px;border:1px solid var(--border);margin-top:6px;display:block;object-fit:cover;" /></a>` : ""}
+          </div>`).join("")
+      : `<p class="muted-text">${t("noReportsYet")}</p>`;
+    renderAdminPanel();
+  }
+
   function renderReports() {
     const reps = state.reports || { filedByMe: [], againstMe: [] };
     $("#my-filed-reports").innerHTML = (reps.filedByMe || []).length
@@ -541,7 +618,19 @@
       ? `<img src="${escapeHTML(state.user.avatarUrl)}" alt="" />`
       : escapeHTML(state.user.username.slice(0, 1).toUpperCase());
     $("#profile-username-display").textContent = `@${state.user.username}`;
-    $("#profile-role-badge").textContent = state.user.role === "psychologist" ? t("psychBadge") : t("userBadge");
+    $("#profile-role-badge").textContent = state.user.role === "admin" ? t("adminBadge") : (state.user.role === "psychologist" ? t("psychBadge") : t("userBadge"));
+    const banner = $("#profile-review-banner");
+    if (banner) {
+      if (state.user.isBanned) {
+        banner.textContent = t("bannedText");
+        banner.classList.remove("hidden");
+      } else if (state.user.underReview) {
+        banner.textContent = t("underReviewText");
+        banner.classList.remove("hidden");
+      } else {
+        banner.classList.add("hidden");
+      }
+    }
     $("#profile-email-display").textContent = state.user.email;
     $("#edit-username").value = state.user.username;
     $("#edit-bio").value = state.user.bio || "";
@@ -791,6 +880,11 @@
     })
   );
 
+  $("#report-screenshot").addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    $("#report-screenshot-name").textContent = f ? f.name : "";
+  });
+
   $("#report-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const targetId = $("#report-target").value;
@@ -798,17 +892,21 @@
       toast(t("noReportTargets"), true);
       return;
     }
+    const shot = $("#report-screenshot").files[0];
+    if (!shot) {
+      toast(t("needScreenshot"), true);
+      return;
+    }
+    const fd = new FormData();
+    fd.append("targetUserId", targetId);
+    fd.append("reason", $("#report-reason").value);
+    fd.append("details", $("#report-details").value.trim());
+    fd.append("screenshot", shot);
     try {
-      await api("/api/reports", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          targetUserId: targetId,
-          reason: $("#report-reason").value,
-          details: $("#report-details").value.trim(),
-        }),
-      });
+      await api("/api/reports", { method: "POST", body: fd });
       $("#report-details").value = "";
+      $("#report-screenshot").value = "";
+      $("#report-screenshot-name").textContent = "";
       toast(t("reportSent"));
       await loadReports();
     } catch (err) {

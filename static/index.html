@@ -528,10 +528,26 @@
                 <label for="report-details" data-i18n="reportDetailsLabel">Комментарий</label>
                 <textarea id="report-details" rows="2" maxlength="400" data-i18n-placeholder="reportDetailsPlaceholder" placeholder="Опишите ситуацию..."></textarea>
               </div>
+              <div class="field">
+                <label class="btn btn-soft">
+                  <span data-i18n="attachScreenshot">Прикрепить скриншот нарушения (обязательно)</span>
+                  <input id="report-screenshot" type="file" accept="image/png,image/jpeg,image/webp" required hidden />
+                </label>
+                <small id="report-screenshot-name" class="muted-text"></small>
+              </div>
               <button type="submit" class="btn btn-primary" data-i18n="submitReport">Отправить жалобу</button>
             </form>
             <h3 class="sub-heading" data-i18n="myFiledReports">Мои отправленные жалобы</h3>
             <div id="my-filed-reports" class="reports-list"></div>
+          </div>
+
+          <div id="admin-panel" class="card reports-card hidden" style="grid-column: 1 / -1;">
+            <h2 data-i18n="adminPanelTitle">Панель администратора</h2>
+            <p class="muted-text" data-i18n="adminPanelDesc">Пользователи с 3+ жалобами автоматически попадают сюда на проверку.</p>
+            <h3 class="sub-heading" data-i18n="adminUsersTitle">Аккаунты на проверке и участники</h3>
+            <div id="admin-users-list" class="reports-list" style="margin-bottom: 18px;"></div>
+            <h3 class="sub-heading" data-i18n="adminReportsTitle">Все жалобы со скриншотами</h3>
+            <div id="admin-reports-list" class="reports-list"></div>
           </div>
         </div>
       </section>
@@ -547,6 +563,7 @@
                 <p id="profile-email-display" class="muted-text"></p>
               </div>
             </div>
+            <div id="profile-review-banner" class="ai-notice hidden" style="color: var(--danger); background: rgba(198,75,90,0.12);"></div>
             <div class="ai-notice">
               <span class="ai-dot"></span>
               <span data-i18n="aiModerationNotice">Каждое изменение юзернейма и аватарки проверяется ИИ перед сохранением.</span>

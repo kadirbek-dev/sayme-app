@@ -62,6 +62,7 @@ func main() {
 	}
 	devMode := os.Getenv("DEV_MODE") != "false"
 	adminKey := os.Getenv("ADMIN_KEY")
+	adminEmail := os.Getenv("ADMIN_EMAIL")
 
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		log.Fatalf("failed to create upload dir: %v", err)
@@ -74,7 +75,7 @@ func main() {
 
 	authSvc := auth.NewService()
 	mod := ai.NewModerator()
-	api := handlers.NewAPI(st, authSvc, mod, uploadDir, devMode, adminKey)
+	api := handlers.NewAPI(st, authSvc, mod, uploadDir, devMode, adminKey, adminEmail)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/health", api.Health)
@@ -94,8 +95,7 @@ func main() {
 	mux.HandleFunc("/api/chats", api.Chats)
 	mux.HandleFunc("/api/reports", api.Reports)
 
-	mux.HandleFunc("/api/admin/set-role", api.AdminSetRole)
-	mux.HandleFunc("/api/admin/ban", api.AdminBan)
+	mux.HandleFunc("/api/admin/action", api.AdminAction)
 
 	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(uploadDir))))
 
@@ -112,6 +112,9 @@ func main() {
 	}
 
 	log.Printf("SayMe server running on http://0.0.0.0:%s (data: %s)", port, dataDir)
+	if adminEmail != "" {
+		log.Printf("Admin email configured: %s", adminEmail)
+	}
 	if os.Getenv("RESEND_API_KEY") != "" {
 		log.Printf("Resend HTTPS email enabled")
 	} else if os.Getenv("SMTP_HOST") != "" {

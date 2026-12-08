@@ -7,36 +7,41 @@ type User struct {
 	Email        string    `json:"email"`
 	Username     string    `json:"username"`
 	PasswordHash string    `json:"passwordHash"`
-	Role         string    `json:"role"` // "user" or "psychologist" (assigned only by admin)
+	Role         string    `json:"role"` // "user", "psychologist", or "admin"
 	Bio          string    `json:"bio"`
 	AvatarURL    string    `json:"avatarUrl"`
 	Language     string    `json:"language"` // "ru" or "kk"
 	Theme        string    `json:"theme"`    // "light-pink" or "dark-pink"
 	IsBanned     bool      `json:"isBanned"`
+	UnderReview  bool      `json:"underReview"`
 	BanReason    string    `json:"banReason,omitempty"`
 	Strikes      int       `json:"strikes"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
 type PublicUser struct {
-	ID        string    `json:"id"`
-	Username  string    `json:"username"`
-	Role      string    `json:"role"`
-	Bio       string    `json:"bio"`
-	AvatarURL string    `json:"avatarUrl"`
-	IsBanned  bool      `json:"isBanned"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID          string    `json:"id"`
+	Username    string    `json:"username"`
+	Role        string    `json:"role"`
+	Bio         string    `json:"bio"`
+	AvatarURL   string    `json:"avatarUrl"`
+	IsBanned    bool      `json:"isBanned"`
+	UnderReview bool      `json:"underReview"`
+	Strikes     int       `json:"strikes"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 func (u User) Public() PublicUser {
 	return PublicUser{
-		ID:        u.ID,
-		Username:  u.Username,
-		Role:      u.Role,
-		Bio:       u.Bio,
-		AvatarURL: u.AvatarURL,
-		IsBanned:  u.IsBanned,
-		CreatedAt: u.CreatedAt,
+		ID:          u.ID,
+		Username:    u.Username,
+		Role:        u.Role,
+		Bio:         u.Bio,
+		AvatarURL:   u.AvatarURL,
+		IsBanned:    u.IsBanned,
+		UnderReview: u.UnderReview,
+		Strikes:     u.Strikes,
+		CreatedAt:   u.CreatedAt,
 	}
 }
 
@@ -82,6 +87,7 @@ type Report struct {
 	TargetPostID     string    `json:"targetPostId,omitempty"`
 	Reason           string    `json:"reason"`
 	Details          string    `json:"details"`
+	ScreenshotURL    string    `json:"screenshotUrl"`
 	Status           string    `json:"status"` // "pending", "reviewed", "action_taken"
 	CreatedAt        time.Time `json:"createdAt"`
 }
@@ -95,5 +101,5 @@ type EmailCode struct {
 type ModerationResult struct {
 	Allowed bool   `json:"allowed"`
 	Reason  string `json:"reason"`
-	Source  string `json:"source"` // "external-ai" or "local-ai-guard"
+	Source  string `json:"source"`
 }
