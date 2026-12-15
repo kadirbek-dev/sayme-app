@@ -389,6 +389,12 @@
       : escapeHTML(peer.username.slice(0, 1).toUpperCase());
     $("#chat-peer-name").textContent = `@${peer.username}`;
     $("#chat-peer-role").textContent = peer.role === "psychologist" ? t("psychBadge") : t("userBadge");
+    const chatBanBtn = $("#chat-admin-ban-btn");
+    if (chatBanBtn) {
+      const isAdmin = state.user && state.user.role === "admin" && peer.id !== state.user.id;
+      chatBanBtn.classList.toggle("hidden", !isAdmin);
+      chatBanBtn.textContent = peer.isBanned ? "Разбанить" : "Бан";
+    }
 
     fetchChatMessages();
     if (state.chatTimer) clearInterval(state.chatTimer);
@@ -557,7 +563,7 @@
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button type="button" class="btn btn-soft btn-sm admin-act-btn" data-uid="${escapeHTML(u.id)}" data-act="clear_review">Снять проверку</button>
                 <button type="button" class="btn btn-soft btn-sm admin-act-btn" data-uid="${escapeHTML(u.id)}" data-act="${u.role === "psychologist" ? "make_user" : "make_psychologist"}">${u.role === "psychologist" ? "Снять психолога" : "Сделать психологом"}</button>
-                <button type="button" class="btn btn-primary btn-sm admin-act-btn" data-uid="${escapeHTML(u.id)}" data-act="ban">Бан</button>
+                <button type="button" class="btn btn-primary btn-sm admin-act-btn" data-uid="${escapeHTML(u.id)}" data-act="${u.isBanned ? "unban" : "ban"}">${u.isBanned ? "Разбанить" : "Бан"}</button>
               </div>
             </div>`;
         }).join("")
@@ -590,7 +596,6 @@
             ${r.screenshotUrl ? `<a href="${escapeHTML(r.screenshotUrl)}" target="_blank" rel="noopener"><img src="${escapeHTML(r.screenshotUrl)}" alt="screenshot" style="max-width:220px;max-height:160px;border-radius:10px;border:1px solid var(--border);margin-top:6px;display:block;object-fit:cover;" /></a>` : ""}
           </div>`).join("")
       : `<p class="muted-text">${t("noReportsYet")}</p>`;
-    renderAdminPanel();
   }
 
   function renderReports() {
@@ -610,6 +615,7 @@
             <div class="muted-text">${escapeHTML(r.details || "")} · ${formatTime(r.createdAt)}</div>
           </div>`).join("")
       : `<p class="muted-text">${t("noReportsYet")}</p>`;
+    renderAdminPanel();
   }
 
   function renderProfile() {
@@ -656,8 +662,19 @@
     $("#modal-user-bio").textContent = u.bio || t("noBioYet");
 
     const isSelf = state.user && u.id === state.user.id;
+    const isAdmin = state.user && state.user.role === "admin" && !isSelf;
     $("#modal-chat-btn").classList.toggle("hidden", isSelf);
     $("#modal-report-btn").classList.toggle("hidden", isSelf);
+    const mBan = $("#modal-admin-ban-btn");
+    const mPsych = $("#modal-admin-psych-btn");
+    if (mBan) {
+      mBan.classList.toggle("hidden", !isAdmin);
+      mBan.textContent = u.isBanned ? "Разбанить" : "Забанить";
+    }
+    if (mPsych) {
+      mPsych.classList.toggle("hidden", !isAdmin);
+      mPsych.textContent = u.role === "psychologist" ? "Снять психолога" : "Сделать психологом";
+    }
 
     const userPosts = state.posts.filter((p) => p.authorId === u.id);
     const box = $("#modal-user-posts");
@@ -676,6 +693,42 @@
     switchNav("chats");
     openChat(modalTargetUser);
   });
+  async function runQuickAdminAction(userId, action) {
+    try {
+      await api("/api/admin/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, action }),
+      });
+      toast("Готово");
+      await loadUsers();
+      await loadReports();
+      if (state.activePeer && state.activePeer.id === userId) {
+        const refreshed = state.users.find((x) => x.id === userId);
+        if (refreshed) openChat(refreshed);
+      }
+      if (modalTargetUser && modalTargetUser.id === userId) {
+        const refreshed = state.users.find((x) => x.id === userId);
+        if (refreshed) openUserModal(refreshed.id);
+      }
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  $("#chat-admin-ban-btn").addEventListener("click", () => {
+    if (!state.activePeer) return;
+    runQuickAdminAction(state.activePeer.id, state.activePeer.isBanned ? "unban" : "ban");
+  });
+  $("#modal-admin-ban-btn").addEventListener("click", () => {
+    if (!modalTargetUser) return;
+    runQuickAdminAction(modalTargetUser.id, modalTargetUser.isBanned ? "unban" : "ban");
+  });
+  $("#modal-admin-psych-btn").addEventListener("click", () => {
+    if (!modalTargetUser) return;
+    runQuickAdminAction(modalTargetUser.id, modalTargetUser.role === "psychologist" ? "make_user" : "make_psychologist");
+  });
+
   $("#modal-report-btn").addEventListener("click", () => {
     if (!modalTargetUser) return;
     $("#user-modal").classList.add("hidden");

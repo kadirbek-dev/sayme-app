@@ -188,12 +188,15 @@
     .chat-active { display: flex; flex-direction: column; height: 100%; min-height: 68dvh; }
     .chat-header {
       padding: 12px 14px; border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
     }
-    .chat-peer-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .chat-back-btn { display: none; }
-    .peer-name { font-weight: 700; font-size: 15px; }
-    .peer-role { font-size: 12px; color: var(--text-muted); }
+    .chat-peer-info { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; overflow: hidden; }
+    #chat-peer-open { flex: 1; min-width: 0; overflow: hidden; }
+    .chat-back-btn { display: none; flex-shrink: 0; }
+    .peer-name { font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .peer-role-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; margin-top: 2px; }
+    .peer-role { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+    .chat-header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .chat-messages {
       flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; max-height: 50dvh;
     }
@@ -297,8 +300,9 @@
     .clickable-user { cursor: pointer; transition: opacity 160ms ease; }
     .clickable-user:hover { opacity: 0.78; text-decoration: underline; }
     .e2ee-pill {
-      display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600;
-      color: var(--accent); background: var(--accent-soft); padding: 3px 8px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 600;
+      color: var(--accent); background: var(--accent-soft); padding: 2px 7px; border-radius: 999px;
+      white-space: nowrap; flex-shrink: 0;
     }
 
     .modal-backdrop {
@@ -440,11 +444,16 @@
                   <div id="chat-peer-avatar" class="avatar avatar-sm clickable-user"></div>
                   <div id="chat-peer-open" class="clickable-user">
                     <div id="chat-peer-name" class="peer-name"></div>
-                    <div id="chat-peer-role" class="peer-role"></div>
+                    <div class="peer-role-row">
+                      <span id="chat-peer-role" class="peer-role"></span>
+                      <span class="e2ee-pill" title="AES-256-GCM">🔒 AES-256</span>
+                    </div>
                   </div>
                 </div>
-                <span class="e2ee-pill" title="AES-256-GCM">🔒 AES-256</span>
-                <button type="button" id="chat-report-btn" class="btn btn-soft btn-sm" data-i18n="reportBtn">Пожаловаться</button>
+                <div class="chat-header-actions">
+                  <button type="button" id="chat-admin-ban-btn" class="btn btn-primary btn-sm hidden">Бан</button>
+                  <button type="button" id="chat-report-btn" class="btn btn-soft btn-sm" data-i18n="reportBtn">Пожаловаться</button>
+                </div>
               </div>
               <div id="chat-messages" class="chat-messages"></div>
               <form id="chat-form" class="chat-input-bar">
@@ -631,9 +640,11 @@
           <p id="modal-user-bio" class="muted-text"></p>
         </div>
       </div>
-      <div class="modal-actions">
+      <div class="modal-actions" style="flex-wrap:wrap;">
         <button type="button" id="modal-chat-btn" class="btn btn-primary" data-i18n="writeMessage">Написать</button>
         <button type="button" id="modal-report-btn" class="btn btn-soft" data-i18n="reportBtn">Пожаловаться</button>
+        <button type="button" id="modal-admin-psych-btn" class="btn btn-soft hidden">Сделать психологом</button>
+        <button type="button" id="modal-admin-ban-btn" class="btn btn-primary hidden" style="background:var(--danger);">Забанить</button>
       </div>
       <h3 class="sub-heading" data-i18n="userPostsTitle">Публикации пользователя</h3>
       <div id="modal-user-posts" class="posts-feed"></div>
