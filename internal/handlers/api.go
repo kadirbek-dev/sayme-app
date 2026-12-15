@@ -3,7 +3,9 @@ package handlers
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -133,13 +135,29 @@ func (api *API) SendEmailCode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "failed to save code")
 		return
 	}
+	resp := map[string]any{"sent": true}
+	if api.DevMode {
+		log.Printf("[DEV_MODE] Skipping external email; verification code for %s: %s", email, code)
+		resp["devCode"] = code
+		resp["mode"] = "dev"
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
+
 	if err := auth.SendVerificationEmail(email, code); err != nil {
+		// If Resend is still in sandbox mode (no custom RESEND_FROM domain), fall back to test code so any tester can register.
+		if errors.Is(err, auth.ErrResendSandbox) && strings.TrimSpace(os.Getenv("RESEND_FROM")) == "" {
+			log.Printf("[SANDBOX FALLBACK] Resend 403 for %s; returning devCode for testing", email)
+			resp["devCode"] = code
+			resp["mode"] = "sandbox_fallback"
+			writeJSON(w, http.StatusOK, resp)
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "failed to send email: "+err.Error())
 		return
 	}
 
-	resp := map[string]any{"sent": true}
-	if api.DevMode || (os.Getenv("SMTP_HOST") == "" && os.Getenv("RESEND_API_KEY") == "") {
+	if os.Getenv("SMTP_HOST") == "" && os.Getenv("RESEND_API_KEY") == "" {
 		resp["devCode"] = code
 	}
 	writeJSON(w, http.StatusOK, resp)

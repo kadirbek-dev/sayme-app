@@ -20,6 +20,9 @@ import (
 	"time"
 )
 
+// ErrResendSandbox indicates Resend rejected a recipient because no custom domain is verified yet.
+var ErrResendSandbox = errors.New("resend sandbox restriction (status 403)")
+
 type Service struct {
 	secret []byte
 }
@@ -152,6 +155,9 @@ func sendViaResend(apiKey, from, toEmail, code string) error {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusForbidden {
+		return ErrResendSandbox
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("resend API error: status %d", resp.StatusCode)
 	}

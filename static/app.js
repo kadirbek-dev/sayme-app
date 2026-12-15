@@ -717,6 +717,10 @@
         const hint = $("#dev-code-hint");
         hint.textContent = `${t("devCodeLabel")} ${res.devCode}`;
         hint.classList.remove("hidden");
+        const codeInput = $("#reg-code");
+        if (codeInput && !codeInput.value.trim()) {
+          codeInput.value = res.devCode;
+        }
       }
     } catch (err) {
       toast(err.message, true);
