@@ -738,6 +738,8 @@ func (api *API) AdminAction(w http.ResponseWriter, r *http.Request) {
 			reason = "Заблокирован администратором / Әкімші бұғаттады"
 		}
 		u, err = api.Store.SetUserBan(req.UserID, true, reason)
+	case "unban":
+		u, err = api.Store.SetUserBan(req.UserID, false, "")
 	case "clear_review":
 		u, err = api.Store.ClearReview(req.UserID)
 	case "make_psychologist":

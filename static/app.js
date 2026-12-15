@@ -405,20 +405,45 @@
 
   async function fetchChatMessages() {
     if (!state.activePeer || !state.user) return;
+    const peerId = state.activePeer.id;
     try {
-      const msgs = await api(`/api/chats?peerId=${encodeURIComponent(state.activePeer.id)}`);
+      const msgs = await api(`/api/chats?peerId=${encodeURIComponent(peerId)}`);
+      if (!state.activePeer || state.activePeer.id !== peerId) return;
+
+      const box = $("#chat-messages");
+      const lastId = msgs.length ? msgs[msgs.length - 1].id : "";
+      const renderKey = `${peerId}:${msgs.length}:${lastId}`;
+      if (box.dataset.lastKey === renderKey) return;
+
       const decrypted = await Promise.all(
         msgs.map(async (m) => ({
           ...m,
           plain: await decryptMessage(m.fromId, m.toId, m),
         }))
       );
-      const box = $("#chat-messages");
-      box.innerHTML = decrypted.map((m) => `
-        <div class="msg-bubble ${m.fromId === state.user.id ? "me" : "them"}">
-          <div>${escapeHTML(m.plain)}</div>
-          <span class="msg-time">${formatTime(m.createdAt)}</span>
-        </div>`).join("");
+
+      const samePeer = box.dataset.peerId === peerId;
+      const existingCount = samePeer ? box.querySelectorAll(".msg-bubble").length : 0;
+
+      if (samePeer && decrypted.length > existingCount && existingCount > 0) {
+        const frag = document.createDocumentFragment();
+        decrypted.slice(existingCount).forEach((m) => {
+          const div = document.createElement("div");
+          div.className = `msg-bubble ${m.fromId === state.user.id ? "me" : "them"}`;
+          div.innerHTML = `<div>${escapeHTML(m.plain)}</div><span class="msg-time">${formatTime(m.createdAt)}</span>`;
+          frag.appendChild(div);
+        });
+        box.appendChild(frag);
+      } else {
+        box.innerHTML = decrypted.map((m) => `
+          <div class="msg-bubble ${m.fromId === state.user.id ? "me" : "them"}" style="animation:none;">
+            <div>${escapeHTML(m.plain)}</div>
+            <span class="msg-time">${formatTime(m.createdAt)}</span>
+          </div>`).join("");
+      }
+
+      box.dataset.peerId = peerId;
+      box.dataset.lastKey = renderKey;
       box.scrollTop = box.scrollHeight;
     } catch {
       // silent poll error
