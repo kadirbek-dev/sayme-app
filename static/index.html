@@ -560,7 +560,11 @@
           </div>
 
           <div id="admin-panel" class="card reports-card hidden" style="grid-column: 1 / -1;">
-            <h2 data-i18n="adminPanelTitle">Панель администратора</h2>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <h2 data-i18n="adminPanelTitle" style="margin:0;">Панель администратора</h2>
+              <button type="button" id="admin-ai-test-btn" class="btn btn-soft btn-sm">Проверить ИИ</button>
+            </div>
+            <small id="admin-ai-status" class="muted-text" style="display:block;margin-top:6px;"></small>
             <p class="muted-text" data-i18n="adminPanelDesc">Пользователи с 3+ жалобами автоматически попадают сюда на проверку.</p>
             <h3 class="sub-heading" data-i18n="adminUsersTitle">Аккаунты на проверке и участники</h3>
             <div id="admin-users-list" class="reports-list" style="margin-bottom: 18px;"></div>
@@ -660,6 +664,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=7"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>

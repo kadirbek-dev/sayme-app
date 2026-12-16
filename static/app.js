@@ -885,6 +885,25 @@
     });
   }
 
+  const aiTestBtn = $("#admin-ai-test-btn");
+  if (aiTestBtn) {
+    aiTestBtn.addEventListener("click", async () => {
+      const box = $("#admin-ai-status");
+      if (box) box.textContent = "Проверяем подключение к ИИ...";
+      try {
+        const res = await api("/api/admin/ai-test");
+        if (box) {
+          box.textContent = res.ok
+            ? `ИИ работает (${res.provider}): ${res.detail}`
+            : `Ошибка ИИ (${res.provider}): ${res.detail}`;
+          box.style.color = res.ok ? "var(--accent)" : "var(--danger)";
+        }
+      } catch (err) {
+        if (box) box.textContent = err.message;
+      }
+    });
+  }
+
   const shuffleBtn = $("#shuffle-posts-btn");
   if (shuffleBtn) {
     shuffleBtn.addEventListener("click", async () => {
