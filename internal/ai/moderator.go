@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"os"
 	"regexp"
@@ -27,7 +29,7 @@ func NewModerator() *Moderator {
 		apiKey:    strings.TrimSpace(os.Getenv("AI_API_KEY")),
 		geminiKey: strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
 		httpClient: &http.Client{
-			Timeout: 10 * time.Second,
+			Timeout: 12 * time.Second,
 		},
 	}
 }
@@ -37,8 +39,11 @@ var (
 	blockedTerms    = []string{
 		"admin", "moderator", "support_official", "psychologist_admin",
 		"suicide", "kill", "nazi", "porn", "nsfw", "scam", "casino",
+		"pidor", "pidar", "faggot", "bitch", "whore", "slut",
 		"суицид", "убей", "порно", "казино", "мошенник", "наци",
 		"террор", "нарко", "спам", "хуй", "пизд", "бля", "еба",
+		"пидар", "пидор", "сука", "шлюх", "мраз", "гандон", "долбо",
+		"залуп", "педик", "қотақ", "сігіл",
 	}
 )
 
@@ -115,7 +120,7 @@ func (m *Moderator) CheckAvatar(imgBytes []byte, mimeType string) models.Moderat
 }
 
 func (m *Moderator) callGemini(kind, text, mimeType, b64 string) (models.ModerationResult, bool) {
-	prompt := "You are a strict safety moderator for a psychological support app. Reply ONLY with JSON: {\"allowed\": true/false, \"reason\": \"short reason in Russian\"}. Reject profanity, hate, violence, NSFW, self-harm, or impersonation."
+	prompt := "You are a strict safety moderator for a psychological support social network. Reply ONLY with JSON: {\"allowed\": true/false, \"reason\": \"short reason in Russian\"}. Reject profanity, slurs (in Russian, Kazakh, English, or translit), hate, violence, NSFW, self-harm, or admin impersonation."
 	parts := []map[string]any{
 		{"text": prompt + "\nCheck " + kind + ": " + text},
 	}
@@ -129,38 +134,77 @@ func (m *Moderator) callGemini(kind, text, mimeType, b64 string) (models.Moderat
 	}
 	body, err := json.Marshal(map[string]any{
 		"contents": []map[string]any{{"parts": parts}},
+		"generationConfig": map[string]any{
+			"responseMimeType": "application/json",
+			"temperature":      0,
+		},
 	})
 	if err != nil {
 		return models.ModerationResult{}, false
 	}
 
-	url := "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" + m.geminiKey
+	url := "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return models.ModerationResult{}, false
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-goog-api-key", m.geminiKey)
 
 	resp, err := m.httpClient.Do(req)
 	if err != nil {
+		log.Printf("[AI] Gemini request failed: %v", err)
 		return models.ModerationResult{}, false
 	}
 	defer resp.Body.Close()
 
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return models.ModerationResult{}, false
+	}
+
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		log.Printf("[AI] Gemini HTTP %d: %s", resp.StatusCode, string(respBytes))
 		return models.ModerationResult{}, false
 	}
 
 	var gResp struct {
+		PromptFeedback struct {
+			BlockReason string `json:"blockReason"`
+		} `json:"promptFeedback"`
 		Candidates []struct {
-			Content struct {
+			FinishReason string `json:"finishReason"`
+			Content      struct {
 				Parts []struct {
 					Text string `json:"text"`
 				} `json:"parts"`
 			} `json:"content"`
 		} `json:"candidates"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&gResp); err != nil || len(gResp.Candidates) == 0 || len(gResp.Candidates[0].Content.Parts) == 0 {
+	if err := json.Unmarshal(respBytes, &gResp); err != nil {
+		log.Printf("[AI] Gemini decode error: %v", err)
+		return models.ModerationResult{}, false
+	}
+
+	if gResp.PromptFeedback.BlockReason != "" {
+		return models.ModerationResult{
+			Allowed: false,
+			Reason:  "ИИ-модерация: контент отклонён фильтром безопасности",
+			Source:  "gemini-ai-safety",
+		}, true
+	}
+
+	if len(gResp.Candidates) == 0 {
+		return models.ModerationResult{}, false
+	}
+	if gResp.Candidates[0].FinishReason == "SAFETY" {
+		return models.ModerationResult{
+			Allowed: false,
+			Reason:  "ИИ-модерация: недопустимый контент",
+			Source:  "gemini-ai-safety",
+		}, true
+	}
+	if len(gResp.Candidates[0].Content.Parts) == 0 {
 		return models.ModerationResult{}, false
 	}
 
