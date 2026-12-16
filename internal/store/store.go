@@ -237,12 +237,20 @@ func (s *Store) ClearReview(userID string) (models.User, error) {
 func (s *Store) ListUsers(excludeID string) []models.PublicUser {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	blockedSet := make(map[string]bool)
+	if viewer, ok := s.db.Users[excludeID]; ok {
+		for _, bid := range viewer.BlockedIDs {
+			blockedSet[bid] = true
+		}
+	}
 	out := make([]models.PublicUser, 0, len(s.db.Users))
 	for _, u := range s.db.Users {
 		if u.ID == excludeID {
 			continue
 		}
-		out = append(out, u.Public())
+		pub := u.Public()
+		pub.IsBlocked = blockedSet[u.ID]
+		out = append(out, pub)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].UnderReview != out[j].UnderReview {
@@ -384,4 +392,157 @@ func (s *Store) ListReportsAgainstUser(targetUserID string) []models.Report {
 		}
 	}
 	return out
+}
+
+func containsID(list []string, target string) bool {
+	for _, id := range list {
+		if id == target {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) IsBlockedBetween(userA, userB string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if a, ok := s.db.Users[userA]; ok && containsID(a.BlockedIDs, userB) {
+		return true
+	}
+	if b, ok := s.db.Users[userB]; ok && containsID(b.BlockedIDs, userA) {
+		return true
+	}
+	return false
+}
+
+func (s *Store) BlockUser(userID, targetID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.db.Users[userID]
+	if !ok {
+		return errors.New("user not found")
+	}
+	if _, ok := s.db.Users[targetID]; !ok {
+		return errors.New("target user not found")
+	}
+	if !containsID(u.BlockedIDs, targetID) {
+		u.BlockedIDs = append(u.BlockedIDs, targetID)
+		s.db.Users[userID] = u
+		return s.saveLocked()
+	}
+	return nil
+}
+
+func (s *Store) UnblockUser(userID, targetID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.db.Users[userID]
+	if !ok {
+		return errors.New("user not found")
+	}
+	next := make([]string, 0, len(u.BlockedIDs))
+	for _, id := range u.BlockedIDs {
+		if id != targetID {
+			next = append(next, id)
+		}
+	}
+	u.BlockedIDs = next
+	s.db.Users[userID] = u
+	return s.saveLocked()
+}
+
+func (s *Store) ListBlockedUsers(userID string) []models.PublicUser {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	u, ok := s.db.Users[userID]
+	if !ok {
+		return []models.PublicUser{}
+	}
+	out := make([]models.PublicUser, 0, len(u.BlockedIDs))
+	for _, bid := range u.BlockedIDs {
+		if target, exists := s.db.Users[bid]; exists {
+			pub := target.Public()
+			pub.IsBlocked = true
+			out = append(out, pub)
+		}
+	}
+	return out
+}
+
+func (s *Store) ListPostsForViewer(viewerID, authorID string) []models.Post {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	viewer, hasViewer := s.db.Users[viewerID]
+	out := make([]models.Post, 0, len(s.db.Posts))
+	for _, p := range s.db.Posts {
+		if authorID != "" && p.AuthorID != authorID {
+			continue
+		}
+		if hasViewer && containsID(viewer.BlockedIDs, p.AuthorID) {
+			continue
+		}
+		if author, ok := s.db.Users[p.AuthorID]; ok && containsID(author.BlockedIDs, viewerID) {
+			continue
+		}
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out
+}
+
+func (s *Store) DeleteUserAccount(userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.db.Users[userID]; !ok {
+		return errors.New("user not found")
+	}
+	delete(s.db.Users, userID)
+
+	for id, other := range s.db.Users {
+		if containsID(other.BlockedIDs, userID) {
+			filtered := make([]string, 0, len(other.BlockedIDs))
+			for _, bid := range other.BlockedIDs {
+				if bid != userID {
+					filtered = append(filtered, bid)
+				}
+			}
+			other.BlockedIDs = filtered
+			s.db.Users[id] = other
+		}
+	}
+
+	nextPosts := make([]models.Post, 0, len(s.db.Posts))
+	for _, p := range s.db.Posts {
+		if p.AuthorID == userID {
+			continue
+		}
+		likes := make([]string, 0, len(p.Likes))
+		for _, lid := range p.Likes {
+			if lid != userID {
+				likes = append(likes, lid)
+			}
+		}
+		p.Likes = likes
+		replies := make([]models.Reply, 0, len(p.Replies))
+		for _, r := range p.Replies {
+			if r.AuthorID != userID {
+				replies = append(replies, r)
+			}
+		}
+		p.Replies = replies
+		nextPosts = append(nextPosts, p)
+	}
+	s.db.Posts = nextPosts
+
+	nextMsgs := make([]models.ChatMessage, 0, len(s.db.Messages))
+	for _, m := range s.db.Messages {
+		if m.FromID != userID && m.ToID != userID {
+			nextMsgs = append(nextMsgs, m)
+		}
+	}
+	s.db.Messages = nextMsgs
+
+	return s.saveLocked()
 }

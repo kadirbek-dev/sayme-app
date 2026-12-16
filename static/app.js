@@ -20,7 +20,20 @@
       searchUserPlaceholder: "Поиск по @юзернейму...",
       randomFeedHint: "Мысли показываются в случайном порядке",
       shuffleThoughts: "Перемешать мысли",
-      consentText: "Принимаю правила, соглашаюсь на обработку данных и понимаю, что SayMe не заменяет экстренную помощь (111 / 103 в РК).",
+      consentText: "Принимаю правила и соглашаюсь с",
+      privacyLink: "Политикой конфиденциальности",
+      andWord: "и",
+      termsLink: "Соглашением",
+      emergencyShort: "(111 / 103 в РК).",
+      blockBtn: "Заблокировать",
+      unblockBtn: "Разблокировать",
+      blockedUsersTitle: "Заблокированные пользователи",
+      noBlockedUsers: "Список пуст",
+      legalTitle: "Документы и правила",
+      deleteAccountTitle: "Удаление аккаунта",
+      deleteAccountDesc: "Профиль, публикации и переписки будут удалены безвозвратно.",
+      deletePasswordPlaceholder: "Введите ваш пароль",
+      deleteAccountBtn: "Удалить аккаунт",
       helplineNote: "Экстренная помощь в РК: 111 (психологическая поддержка) · 103 (скорая)",
       selectChatHint: "Выберите психолога или собеседника, чтобы начать бережный диалог",
       reportBtn: "Пожаловаться",
@@ -102,7 +115,20 @@
       searchUserPlaceholder: "@юзернейм бойынша іздеу...",
       randomFeedHint: "Ойлар кездейсоқ ретпен көрсетіледі",
       shuffleThoughts: "Ойларды араластыру",
-      consentText: "Ережелерді қабылдаймын, деректерді өңдеуге келісемін және SayMe шұғыл көмекті алмастырмайтынын түсінемін (ҚР 111 / 103).",
+      consentText: "Ережелерді қабылдаймын және",
+      privacyLink: "Құпиялылық саясатымен",
+      andWord: "және",
+      termsLink: "Келісіммен",
+      emergencyShort: "(ҚР 111 / 103).",
+      blockBtn: "Бұғаттау",
+      unblockBtn: "Бұғаттан шығару",
+      blockedUsersTitle: "Бұғатталған пайдаланушылар",
+      noBlockedUsers: "Тізім бос",
+      legalTitle: "Құжаттар мен ережелер",
+      deleteAccountTitle: "Аккаунтты жою",
+      deleteAccountDesc: "Профиль, жазбалар мен хаттар қайтарымсыз жойылады.",
+      deletePasswordPlaceholder: "Құпия сөзіңізді енгізіңіз",
+      deleteAccountBtn: "Аккаунтты жою",
       helplineNote: "ҚР шұғыл көмек: 111 (психологиялық қолдау) · 103 (жедел жәрдем)",
       selectChatHint: "Жылы диалог бастау үшін психологты немесе сұхбаттасушыны таңдаңыз",
       reportBtn: "Шағымдану",
@@ -340,7 +366,7 @@
   }
 
   async function loadAllData() {
-    await Promise.all([loadUsers(), loadPosts(), loadReports()]);
+    await Promise.all([loadUsers(), loadPosts(), loadReports(), loadBlockedUsers()]);
     renderProfile();
   }
 
@@ -411,6 +437,11 @@
       const isAdmin = state.user && state.user.role === "admin" && peer.id !== state.user.id;
       chatBanBtn.classList.toggle("hidden", !isAdmin);
       chatBanBtn.textContent = peer.isBanned ? "Разбанить" : "Бан";
+    }
+    const chatBlockBtn = $("#chat-block-btn");
+    if (chatBlockBtn) {
+      chatBlockBtn.classList.toggle("hidden", state.user && peer.id === state.user.id);
+      chatBlockBtn.textContent = peer.isBlocked ? t("unblockBtn") : t("blockBtn");
     }
 
     fetchChatMessages();
@@ -707,6 +738,11 @@
     const isAdmin = state.user && state.user.role === "admin" && !isSelf;
     $("#modal-chat-btn").classList.toggle("hidden", isSelf);
     $("#modal-report-btn").classList.toggle("hidden", isSelf);
+    const modalBlockBtn = $("#modal-block-btn");
+    if (modalBlockBtn) {
+      modalBlockBtn.classList.toggle("hidden", isSelf);
+      modalBlockBtn.textContent = u.isBlocked ? t("unblockBtn") : t("blockBtn");
+    }
     const mBan = $("#modal-admin-ban-btn");
     const mPsych = $("#modal-admin-psych-btn");
     if (mBan) {
@@ -1078,4 +1114,90 @@
   });
 
   init();
+
+  async function loadBlockedUsers() {
+    const box = $("#blocked-users-list");
+    if (!box) return;
+    try {
+      const list = await api("/api/users/blocked");
+      if (!list || list.length === 0) {
+        box.innerHTML = `<div class="muted-text">${escapeHTML(t("noBlockedUsers"))}</div>`;
+        return;
+      }
+      box.innerHTML = list.map((u) => `
+        <div class="report-item" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <strong>@${escapeHTML(u.username)}</strong>
+          <button type="button" class="btn btn-soft btn-sm" data-unblock-id="${escapeHTML(u.id)}">${escapeHTML(t("unblockBtn"))}</button>
+        </div>
+      `).join("");
+      box.querySelectorAll("[data-unblock-id]").forEach((btn) => {
+        btn.addEventListener("click", () => toggleBlockUser(btn.dataset.unblockId, true));
+      });
+    } catch (_) {}
+  }
+
+  async function toggleBlockUser(userId, currentlyBlocked) {
+    try {
+      if (currentlyBlocked) {
+        await api(`/api/users/block?userId=${encodeURIComponent(userId)}`, { method: "DELETE" });
+        toast(t("unblockBtn"));
+      } else {
+        await api("/api/users/block", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userId }),
+        });
+        toast(t("blockBtn"));
+      }
+      await Promise.all([loadUsers(), loadPosts(), loadBlockedUsers()]);
+      if (state.activePeer && state.activePeer.id === userId) {
+        const refreshed = state.users.find((x) => x.id === userId);
+        if (refreshed) openChat(refreshed);
+      }
+      if (modalTargetUser && modalTargetUser.id === userId) {
+        const refreshed = state.users.find((x) => x.id === userId);
+        if (refreshed) openUserModal(refreshed.id);
+      }
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  const chatBlockBtn = $("#chat-block-btn");
+  if (chatBlockBtn) {
+    chatBlockBtn.addEventListener("click", () => {
+      if (!state.activePeer) return;
+      toggleBlockUser(state.activePeer.id, !!state.activePeer.isBlocked);
+    });
+  }
+
+  const modalBlockBtn = $("#modal-block-btn");
+  if (modalBlockBtn) {
+    modalBlockBtn.addEventListener("click", () => {
+      if (!modalTargetUser) return;
+      toggleBlockUser(modalTargetUser.id, !!modalTargetUser.isBlocked);
+    });
+  }
+
+  const delAccForm = $("#delete-account-form");
+  if (delAccForm) {
+    delAccForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pwd = ($("#delete-account-password") || {}).value || "";
+      if (!pwd) return;
+      if (!confirm("Вы уверены? Аккаунт, мысли и чаты будут удалены безвозвратно.")) return;
+      try {
+        await api("/api/account/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: pwd }),
+        });
+        localStorage.removeItem("sayme_token");
+        location.reload();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
+
 })();

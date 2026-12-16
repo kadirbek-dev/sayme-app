@@ -120,6 +120,9 @@ func main() {
 	mux.HandleFunc("/api/settings", api.UpdateSettings)
 	mux.HandleFunc("/api/profile", api.UpdateProfile)
 	mux.HandleFunc("/api/users", api.ListUsers)
+	mux.HandleFunc("/api/users/block", api.BlockUser)
+	mux.HandleFunc("/api/users/blocked", api.BlockedUsers)
+	mux.HandleFunc("/api/account/delete", api.DeleteAccount)
 	mux.HandleFunc("/api/posts", api.Posts)
 	mux.HandleFunc("/api/posts/like", api.ToggleLike)
 	mux.HandleFunc("/api/posts/reply", api.AddReply)
@@ -135,6 +138,19 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to load embedded static fs: %v", err)
 	}
+	serveStaticFile := func(name, contentType string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			data, readErr := fs.ReadFile(subFS, name)
+			if readErr != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", contentType)
+			_, _ = w.Write(data)
+		}
+	}
+	mux.HandleFunc("/privacy", serveStaticFile("privacy.html", "text/html; charset=utf-8"))
+	mux.HandleFunc("/terms", serveStaticFile("terms.html", "text/html; charset=utf-8"))
 	mux.Handle("/", http.FileServer(http.FS(subFS)))
 
 	srv := &http.Server{

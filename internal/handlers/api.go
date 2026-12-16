@@ -436,7 +436,7 @@ func (api *API) Posts(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet {
 		authorID := r.URL.Query().Get("authorId")
-		posts := api.Store.ListPosts(authorID)
+		posts := api.Store.ListPostsForViewer(u.ID, authorID)
 		if authorID == "" && r.URL.Query().Get("shuffle") != "0" && len(posts) > 1 {
 			rand.Shuffle(len(posts), func(i, j int) {
 				posts[i], posts[j] = posts[j], posts[i]
@@ -616,6 +616,10 @@ func (api *API) Chats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "toId and encrypted payload required")
 		return
 	}
+	if api.Store.IsBlockedBetween(u.ID, req.ToID) {
+		writeErr(w, http.StatusForbidden, "Пользователь заблокирован / Пайдаланушы бұғатталған")
+		return
+	}
 	msg := models.ChatMessage{
 		ID:        auth.RandomID("msg"),
 		FromID:    u.ID,
@@ -786,4 +790,84 @@ func (api *API) AdminAction(w http.ResponseWriter, r *http.Request) {
 	}
 	u.PasswordHash = ""
 	writeJSON(w, http.StatusOK, u)
+}
+
+func (api *API) BlockUser(w http.ResponseWriter, r *http.Request) {
+	u, ok := api.currentUser(r)
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	switch r.Method {
+	case http.MethodPost:
+		var req struct {
+			UserID string `json:"userId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.UserID) == "" {
+			writeErr(w, http.StatusBadRequest, "userId required")
+			return
+		}
+		if req.UserID == u.ID {
+			writeErr(w, http.StatusBadRequest, "Нельзя заблокировать себя / Өзіңізді бұғаттауға болмайды")
+			return
+		}
+		if err := api.Store.BlockUser(u.ID, req.UserID); err != nil {
+			writeErr(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "blocked": true})
+	case http.MethodDelete:
+		targetID := strings.TrimSpace(r.URL.Query().Get("userId"))
+		if targetID == "" {
+			writeErr(w, http.StatusBadRequest, "userId required")
+			return
+		}
+		if err := api.Store.UnblockUser(u.ID, targetID); err != nil {
+			writeErr(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "blocked": false})
+	default:
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (api *API) BlockedUsers(w http.ResponseWriter, r *http.Request) {
+	u, ok := api.currentUser(r)
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	writeJSON(w, http.StatusOK, api.Store.ListBlockedUsers(u.ID))
+}
+
+func (api *API) DeleteAccount(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	u, ok := api.currentUser(r)
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Password) == "" {
+		writeErr(w, http.StatusBadRequest, "Введите пароль для подтверждения / Растау үшін құпия сөзді енгізіңіз")
+		return
+	}
+	if !auth.VerifyPassword(req.Password, u.PasswordHash) {
+		writeErr(w, http.StatusUnauthorized, "Неверный пароль / Құпия сөз қате")
+		return
+	}
+	if err := api.Store.DeleteUserAccount(u.ID); err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to delete account")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: "sayme_session", Value: "", Path: "/", HttpOnly: true, Secure: isHTTPSRequest(r), SameSite: http.SameSiteLaxMode, MaxAge: -1,
+	})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>SayMe — Психологическая поддержка и общение</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <meta name="theme-color" content="#c94b72" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <style>
     :root,
     html[data-theme="light-pink"] {
@@ -389,7 +395,7 @@
         </div>
         <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--text-muted);margin:6px 0 12px;cursor:pointer;">
           <input id="reg-consent" type="checkbox" required style="width:16px;height:16px;flex-shrink:0;margin-top:2px;accent-color:var(--accent);" />
-          <span data-i18n="consentText">Принимаю правила, соглашаюсь на обработку данных и понимаю, что SayMe не заменяет экстренную помощь (111 / 103 в РК).</span>
+          <span data-i18n="consentText">Принимаю правила и соглашаюсь с</span> <a href="/privacy" target="_blank" data-i18n="privacyLink">Политикой конфиденциальности</a> <span data-i18n="andWord">и</span> <a href="/terms" target="_blank" data-i18n="termsLink">Соглашением</a> <span data-i18n="emergencyShort">(111 / 103 в РК).</span>
         </label>
         <button type="submit" class="btn btn-primary btn-full" data-i18n="createAccount">Создать аккаунт</button>
         <p style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:10px;" data-i18n="helplineNote">Экстренная помощь в РК: 111 (психологическая поддержка) · 103 (скорая)</p>
@@ -457,6 +463,7 @@
                 </div>
                 <div class="chat-header-actions">
                   <button type="button" id="chat-admin-ban-btn" class="btn btn-primary btn-sm hidden">Бан</button>
+                  <button type="button" id="chat-block-btn" class="btn btn-soft btn-sm" data-i18n="blockBtn">Заблокировать</button>
                   <button type="button" id="chat-report-btn" class="btn btn-soft btn-sm" data-i18n="reportBtn">Пожаловаться</button>
                 </div>
               </div>
@@ -522,6 +529,28 @@
                   <span data-i18n="themeDark">Чёрная + Розовая</span>
                 </button>
               </div>
+            </div>
+
+            <div class="field" style="margin-top:20px;">
+              <label data-i18n="blockedUsersTitle">Заблокированные пользователи</label>
+              <div id="blocked-users-list" class="reports-list"></div>
+            </div>
+
+            <div class="field" style="margin-top:20px;">
+              <label data-i18n="legalTitle">Документы и правила</label>
+              <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:0.9rem;">
+                <a href="/privacy" target="_blank" data-i18n="privacyLink">Политика конфиденциальности</a>
+                <a href="/terms" target="_blank" data-i18n="termsLink">Пользовательское соглашение</a>
+              </div>
+            </div>
+
+            <div class="field" style="margin-top:22px;padding-top:16px;border-top:1px solid var(--border);">
+              <label data-i18n="deleteAccountTitle" style="color:var(--danger);">Удаление аккаунта</label>
+              <p class="muted-text" data-i18n="deleteAccountDesc" style="margin:4px 0 10px;">Профиль, публикации и переписки будут удалены безвозвратно.</p>
+              <form id="delete-account-form" style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input id="delete-account-password" type="password" autocomplete="current-password" data-i18n-placeholder="deletePasswordPlaceholder" placeholder="Введите ваш пароль" required style="flex:1;min-width:170px;" />
+                <button type="submit" class="btn btn-primary btn-sm" style="background:var(--danger);" data-i18n="deleteAccountBtn">Удалить аккаунт</button>
+              </form>
             </div>
           </div>
 
@@ -655,6 +684,7 @@
       </div>
       <div class="modal-actions" style="flex-wrap:wrap;">
         <button type="button" id="modal-chat-btn" class="btn btn-primary" data-i18n="writeMessage">Написать</button>
+        <button type="button" id="modal-block-btn" class="btn btn-soft" data-i18n="blockBtn">Заблокировать</button>
         <button type="button" id="modal-report-btn" class="btn btn-soft" data-i18n="reportBtn">Пожаловаться</button>
         <button type="button" id="modal-admin-psych-btn" class="btn btn-soft hidden">Сделать психологом</button>
         <button type="button" id="modal-admin-ban-btn" class="btn btn-primary hidden" style="background:var(--danger);">Забанить</button>
@@ -664,6 +694,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=8"></script>
+  <script src="/app.js?v=9"></script>
 </body>
 </html>

@@ -16,6 +16,7 @@ type User struct {
 	UnderReview  bool      `json:"underReview"`
 	BanReason    string    `json:"banReason,omitempty"`
 	Strikes      int       `json:"strikes"`
+	BlockedIDs   []string  `json:"blockedIds,omitempty"`
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
@@ -28,6 +29,7 @@ type PublicUser struct {
 	IsBanned    bool      `json:"isBanned"`
 	UnderReview bool      `json:"underReview"`
 	Strikes     int       `json:"strikes"`
+	IsBlocked   bool      `json:"isBlocked,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
