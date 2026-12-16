@@ -17,17 +17,23 @@ import (
 )
 
 type Moderator struct {
-	endpoint   string
-	apiKey     string
-	geminiKey  string
-	httpClient *http.Client
+	endpoint      string
+	apiKey        string
+	geminiKey     string
+	groqKey       string
+	openrouterKey string
+	deepseekKey   string
+	httpClient    *http.Client
 }
 
 func NewModerator() *Moderator {
 	return &Moderator{
-		endpoint:  strings.TrimSpace(os.Getenv("AI_MODERATION_URL")),
-		apiKey:    strings.TrimSpace(os.Getenv("AI_API_KEY")),
-		geminiKey: strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
+		endpoint:      strings.TrimSpace(os.Getenv("AI_MODERATION_URL")),
+		apiKey:        strings.TrimSpace(os.Getenv("AI_API_KEY")),
+		geminiKey:     strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
+		groqKey:       strings.TrimSpace(os.Getenv("GROQ_API_KEY")),
+		openrouterKey: strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")),
+		deepseekKey:   strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")),
 		httpClient: &http.Client{
 			Timeout: 12 * time.Second,
 		},
@@ -68,6 +74,21 @@ func (m *Moderator) CheckUsername(username string) models.ModerationResult {
 		}
 	}
 
+	if m.groqKey != "" {
+		if res, ok := m.callOpenAICompat("groq", "https://api.groq.com/openai/v1/chat/completions", m.groqKey, "llama-3.3-70b-versatile", "username", clean, "", ""); ok {
+			return res
+		}
+	}
+	if m.openrouterKey != "" {
+		if res, ok := m.callOpenAICompat("openrouter-qwen", "https://openrouter.ai/api/v1/chat/completions", m.openrouterKey, "qwen/qwen-2.5-72b-instruct", "username", clean, "", ""); ok {
+			return res
+		}
+	}
+	if m.deepseekKey != "" {
+		if res, ok := m.callOpenAICompat("deepseek", "https://api.deepseek.com/chat/completions", m.deepseekKey, "deepseek-chat", "username", clean, "", ""); ok {
+			return res
+		}
+	}
 	if m.geminiKey != "" {
 		if res, ok := m.callGemini("username", clean, "", ""); ok {
 			return res
@@ -105,6 +126,16 @@ func (m *Moderator) CheckAvatar(imgBytes []byte, mimeType string) models.Moderat
 	}
 
 	b64 := base64.StdEncoding.EncodeToString(imgBytes)
+	if m.groqKey != "" {
+		if res, ok := m.callOpenAICompat("groq-vision", "https://api.groq.com/openai/v1/chat/completions", m.groqKey, "meta-llama/llama-4-scout-17b-16e-instruct", "avatar", "", mimeType, b64); ok {
+			return res
+		}
+	}
+	if m.openrouterKey != "" {
+		if res, ok := m.callOpenAICompat("openrouter-qwen-vl", "https://openrouter.ai/api/v1/chat/completions", m.openrouterKey, "qwen/qwen2.5-vl-72b-instruct", "avatar", "", mimeType, b64); ok {
+			return res
+		}
+	}
 	if m.geminiKey != "" {
 		if res, ok := m.callGemini("avatar", "", mimeType, b64); ok {
 			return res
@@ -117,6 +148,85 @@ func (m *Moderator) CheckAvatar(imgBytes []byte, mimeType string) models.Moderat
 	}
 
 	return models.ModerationResult{Allowed: true, Reason: "Avatar approved", Source: "local-ai-guard"}
+}
+
+func (m *Moderator) callOpenAICompat(provider, url, apiKey, model, kind, text, mimeType, b64 string) (models.ModerationResult, bool) {
+	systemPrompt := `You are a strict safety moderator for SayMe, a psychological support social network. Reply ONLY with valid JSON: {"allowed": true/false, "reason": "short reason in Russian"}. Reject profanity, slurs (in Russian, Kazakh, English, or translit), hate, violence, NSFW/nudity, self-harm, or admin/moderator impersonation.`
+
+	var userContent any
+	if b64 != "" {
+		userContent = []map[string]any{
+			{"type": "text", "text": "Check this profile avatar image for safety."},
+			{"type": "image_url", "image_url": map[string]string{"url": fmt.Sprintf("data:%s;base64,%s", mimeType, b64)}},
+		}
+	} else {
+		userContent = "Check this " + kind + ": " + text
+	}
+
+	payload := map[string]any{
+		"model": model,
+		"messages": []map[string]any{
+			{"role": "system", "content": systemPrompt},
+			{"role": "user", "content": userContent},
+		},
+		"temperature":     0,
+		"response_format": map[string]string{"type": "json_object"},
+	}
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return models.ModerationResult{}, false
+	}
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return models.ModerationResult{}, false
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+
+	resp, err := m.httpClient.Do(req)
+	if err != nil {
+		log.Printf("[AI:%s] request failed: %v", provider, err)
+		return models.ModerationResult{}, false
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return models.ModerationResult{}, false
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		log.Printf("[AI:%s] HTTP %d: %s", provider, resp.StatusCode, string(respBytes))
+		return models.ModerationResult{}, false
+	}
+
+	var oaiResp struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(respBytes, &oaiResp); err != nil || len(oaiResp.Choices) == 0 {
+		log.Printf("[AI:%s] decode error: %v", provider, err)
+		return models.ModerationResult{}, false
+	}
+
+	raw := oaiResp.Choices[0].Message.Content
+	start := strings.Index(raw, "{")
+	end := strings.LastIndex(raw, "}")
+	if start < 0 || end <= start {
+		return models.ModerationResult{}, false
+	}
+	var parsed externalModResponse
+	if err := json.Unmarshal([]byte(raw[start:end+1]), &parsed); err != nil {
+		return models.ModerationResult{}, false
+	}
+	return models.ModerationResult{
+		Allowed: parsed.Allowed,
+		Reason:  parsed.Reason,
+		Source:  provider,
+	}, true
 }
 
 func (m *Moderator) callGemini(kind, text, mimeType, b64 string) (models.ModerationResult, bool) {
