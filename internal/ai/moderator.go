@@ -65,8 +65,15 @@ func (m *Moderator) TestConnection() (string, bool, string) {
 	prov := m.ActiveProvider()
 	switch prov {
 	case "groq":
-		res, ok, errMsg := m.callOpenAICompatDiag("groq", "https://api.groq.com/openai/v1/chat/completions", m.groqKey, "llama-3.3-70b-versatile", "username", "test_user", "", "")
-		return prov, ok && res.Source == "groq", errMsg
+		var lastErr string
+		for _, model := range []string{"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"} {
+			res, ok, errMsg := m.callOpenAICompatDiag("groq", "https://api.groq.com/openai/v1/chat/completions", m.groqKey, model, "username", "test_user", "", "")
+			if ok && res.Source == "groq" {
+				return prov, true, "OK (" + model + ")"
+			}
+			lastErr = errMsg
+		}
+		return prov, false, lastErr
 	case "openrouter":
 		res, ok, errMsg := m.callOpenAICompatDiag("openrouter", "https://openrouter.ai/api/v1/chat/completions", m.openrouterKey, "qwen/qwen-2.5-72b-instruct", "username", "test_user", "", "")
 		return prov, ok && res.Source == "openrouter", errMsg
@@ -122,8 +129,10 @@ func (m *Moderator) CheckUsername(username string) models.ModerationResult {
 	}
 
 	if m.groqKey != "" {
-		if res, ok := m.callOpenAICompat("groq", "https://api.groq.com/openai/v1/chat/completions", m.groqKey, "llama-3.3-70b-versatile", "username", clean, "", ""); ok {
-			return res
+		for _, model := range []string{"openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"} {
+			if res, ok := m.callOpenAICompat("groq", "https://api.groq.com/openai/v1/chat/completions", m.groqKey, model, "username", clean, "", ""); ok {
+				return res
+			}
 		}
 	}
 	if m.openrouterKey != "" {
@@ -174,8 +183,10 @@ func (m *Moderator) CheckAvatar(imgBytes []byte, mimeType string) models.Moderat
 
 	b64 := base64.StdEncoding.EncodeToString(imgBytes)
 	if m.groqKey != "" {
-		if res, ok := m.callOpenAICompat("groq-vision", "https://api.groq.com/openai/v1/chat/completions", m.groqKey, "meta-llama/llama-4-scout-17b-16e-instruct", "avatar", "", mimeType, b64); ok {
-			return res
+		for _, model := range []string{"qwen/qwen3.8-27b"} {
+			if res, ok := m.callOpenAICompat("groq-vision", "https://api.groq.com/openai/v1/chat/completions", m.groqKey, model, "avatar", "", mimeType, b64); ok {
+				return res
+			}
 		}
 	}
 	if m.openrouterKey != "" {
