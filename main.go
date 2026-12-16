@@ -17,6 +17,7 @@ import (
 	"sayme/internal/ai"
 	"sayme/internal/auth"
 	"sayme/internal/handlers"
+	"sayme/internal/middleware"
 	"sayme/internal/store"
 )
 
@@ -137,7 +138,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           withRecoveryAndLogging(mux),
+		Handler:           withRecoveryAndLogging(middleware.Security(middleware.NewRateLimiter(), mux)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

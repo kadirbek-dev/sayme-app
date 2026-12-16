@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"math/rand"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -97,12 +98,17 @@ func (api *API) isRestricted(u models.User) (bool, string) {
 	return false, ""
 }
 
-func (api *API) setSessionCookie(w http.ResponseWriter, token string) {
+func isHTTPSRequest(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+}
+
+func (api *API) setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     "sayme_session",
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int((30 * 24 * time.Hour).Seconds()),
 	})
@@ -234,7 +240,7 @@ func (api *API) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	token := api.Auth.SignToken(u.ID, 30*24*time.Hour)
-	api.setSessionCookie(w, token)
+	api.setSessionCookie(w, r, token)
 	u.PasswordHash = ""
 	writeJSON(w, http.StatusCreated, map[string]any{"user": u, "token": token})
 }
@@ -259,14 +265,14 @@ func (api *API) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	u = api.applyAdminEmailIfMatch(u)
 	token := api.Auth.SignToken(u.ID, 30*24*time.Hour)
-	api.setSessionCookie(w, token)
+	api.setSessionCookie(w, r, token)
 	u.PasswordHash = ""
 	writeJSON(w, http.StatusOK, map[string]any{"user": u, "token": token})
 }
 
 func (api *API) Logout(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
-		Name: "sayme_session", Value: "", Path: "/", HttpOnly: true, MaxAge: -1,
+		Name: "sayme_session", Value: "", Path: "/", HttpOnly: true, Secure: isHTTPSRequest(r), SameSite: http.SameSiteLaxMode, MaxAge: -1,
 	})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -412,7 +418,13 @@ func (api *API) Posts(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet {
 		authorID := r.URL.Query().Get("authorId")
-		writeJSON(w, http.StatusOK, api.Store.ListPosts(authorID))
+		posts := api.Store.ListPosts(authorID)
+		if authorID == "" && r.URL.Query().Get("shuffle") != "0" && len(posts) > 1 {
+			rand.Shuffle(len(posts), func(i, j int) {
+				posts[i], posts[j] = posts[j], posts[i]
+			})
+		}
+		writeJSON(w, http.StatusOK, posts)
 		return
 	}
 	if r.Method != http.MethodPost {

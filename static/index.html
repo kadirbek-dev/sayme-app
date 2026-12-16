@@ -387,7 +387,12 @@
           <label for="reg-password" data-i18n="passwordLabel">Пароль</label>
           <input id="reg-password" type="password" minlength="6" required placeholder="••••••••" />
         </div>
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--text-muted);margin:6px 0 12px;cursor:pointer;">
+          <input id="reg-consent" type="checkbox" required style="margin-top:2px;accent-color:var(--accent);" />
+          <span data-i18n="consentText">Принимаю правила, соглашаюсь на обработку данных и понимаю, что SayMe не заменяет экстренную помощь (111 / 103 в РК).</span>
+        </label>
         <button type="submit" class="btn btn-primary btn-full" data-i18n="createAccount">Создать аккаунт</button>
+        <p style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:10px;" data-i18n="helplineNote">Экстренная помощь в РК: 111 (психологическая поддержка) · 103 (скорая)</p>
       </form>
 
       <form id="login-form" class="auth-form hidden">
@@ -422,6 +427,7 @@
           <aside class="chats-sidebar card">
             <div class="sidebar-header">
               <h2 data-i18n="chatsTitle">Чаты поддержки</h2>
+              <input id="chat-user-search" type="search" autocomplete="off" data-i18n-placeholder="searchUserPlaceholder" placeholder="Поиск по @юзернейму..." style="width:100%;margin-bottom:8px;padding:8px 12px;font-size:13px;" />
               <div class="filter-pills">
                 <button type="button" class="pill-btn active" data-chat-filter="all" data-i18n="filterAll">Все</button>
                 <button type="button" class="pill-btn" data-chat-filter="psychologist" data-i18n="filterPsych">Психологи</button>
@@ -481,6 +487,10 @@
               <button type="submit" class="btn btn-primary" data-i18n="publishBtn">Опубликовать</button>
             </div>
           </form>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 2px;">
+            <span class="muted-text" style="font-size:12px;" data-i18n="randomFeedHint">Мысли показываются в случайном порядке</span>
+            <button type="button" id="shuffle-posts-btn" class="btn btn-soft btn-sm" data-i18n="shuffleThoughts">Перемешать мысли</button>
+          </div>
           <div id="thoughts-feed" class="posts-feed"></div>
         </div>
       </section>
@@ -650,6 +660,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=5"></script>
+  <script src="/app.js?v=6"></script>
 </body>
 </html>

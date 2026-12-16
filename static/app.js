@@ -164,6 +164,7 @@
     posts: [],
     reports: { filedByMe: [], againstMe: [] },
     chatFilter: "all",
+    chatSearch: "",
     activePeer: null,
     chatTimer: null,
     activeNav: "chats",
@@ -198,7 +199,8 @@
   }
 
   async function api(url, opts = {}) {
-    const res = await fetch(url, opts);
+    const headers = { "X-Requested-With": "SayMe-SPA", ...(opts.headers || {}) };
+    const res = await fetch(url, { credentials: "same-origin", ...opts, headers });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Request failed");
     return data;
@@ -339,7 +341,7 @@
   }
 
   async function loadPosts() {
-    state.posts = await api("/api/posts");
+    state.posts = await api("/api/posts?shuffle=1");
     renderPosts();
     renderProfile();
   }
@@ -352,7 +354,12 @@
   function renderUsersList() {
     const list = $("#chat-users-list");
     if (!list || !state.user) return;
-    const others = state.users.filter((u) => state.chatFilter === "all" || u.role === state.chatFilter);
+    const q = (state.chatSearch || "").trim().replace(/^@+/, "").toLowerCase();
+    const others = state.users.filter((u) => {
+      const roleOk = state.chatFilter === "all" || u.role === state.chatFilter;
+      const searchOk = !q || (u.username || "").toLowerCase().includes(q);
+      return roleOk && searchOk;
+    });
     if (!others.length) {
       list.innerHTML = `<p class="muted-text">${t("noUsersYet")}</p>`;
       return;
@@ -859,6 +866,25 @@
   $("#chat-back-btn").addEventListener("click", () => {
     $("#chats-layout").classList.remove("mobile-chat-open");
   });
+
+  const searchInput = $("#chat-user-search");
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      state.chatSearch = searchInput.value;
+      renderUsersList();
+    });
+  }
+
+  const shuffleBtn = $("#shuffle-posts-btn");
+  if (shuffleBtn) {
+    shuffleBtn.addEventListener("click", async () => {
+      try {
+        await loadPosts();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
 
   $$("[data-chat-filter]").forEach((btn) =>
     btn.addEventListener("click", () => {
