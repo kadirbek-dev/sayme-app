@@ -26,17 +26,64 @@ type Moderator struct {
 	httpClient    *http.Client
 }
 
+func cleanEnv(name string) string {
+	return strings.Trim(strings.TrimSpace(os.Getenv(name)), `"'`)
+}
+
 func NewModerator() *Moderator {
 	return &Moderator{
-		endpoint:      strings.TrimSpace(os.Getenv("AI_MODERATION_URL")),
-		apiKey:        strings.TrimSpace(os.Getenv("AI_API_KEY")),
-		geminiKey:     strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
-		groqKey:       strings.TrimSpace(os.Getenv("GROQ_API_KEY")),
-		openrouterKey: strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")),
-		deepseekKey:   strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")),
+		endpoint:      cleanEnv("AI_MODERATION_URL"),
+		apiKey:        cleanEnv("AI_API_KEY"),
+		geminiKey:     cleanEnv("GEMINI_API_KEY"),
+		groqKey:       cleanEnv("GROQ_API_KEY"),
+		openrouterKey: cleanEnv("OPENROUTER_API_KEY"),
+		deepseekKey:   cleanEnv("DEEPSEEK_API_KEY"),
 		httpClient: &http.Client{
 			Timeout: 12 * time.Second,
 		},
+	}
+}
+
+func (m *Moderator) ActiveProvider() string {
+	switch {
+	case m.groqKey != "":
+		return "groq"
+	case m.openrouterKey != "":
+		return "openrouter"
+	case m.deepseekKey != "":
+		return "deepseek"
+	case m.geminiKey != "":
+		return "gemini"
+	case m.endpoint != "" && m.apiKey != "":
+		return "external"
+	default:
+		return "local-only"
+	}
+}
+
+func (m *Moderator) TestConnection() (string, bool, string) {
+	prov := m.ActiveProvider()
+	switch prov {
+	case "groq":
+		res, ok, errMsg := m.callOpenAICompatDiag("groq", "https://api.groq.com/openai/v1/chat/completions", m.groqKey, "llama-3.3-70b-versatile", "username", "test_user", "", "")
+		return prov, ok && res.Source == "groq", errMsg
+	case "openrouter":
+		res, ok, errMsg := m.callOpenAICompatDiag("openrouter", "https://openrouter.ai/api/v1/chat/completions", m.openrouterKey, "qwen/qwen-2.5-72b-instruct", "username", "test_user", "", "")
+		return prov, ok && res.Source == "openrouter", errMsg
+	case "deepseek":
+		res, ok, errMsg := m.callOpenAICompatDiag("deepseek", "https://api.deepseek.com/chat/completions", m.deepseekKey, "deepseek-chat", "username", "test_user", "", "")
+		return prov, ok && res.Source == "deepseek", errMsg
+	case "gemini":
+		res, ok := m.callGemini("username", "test_user", "", "")
+		if ok {
+			return prov, true, "OK (" + res.Source + ")"
+		}
+		return prov, false, "Gemini API вернул ошибку (проверьте Render Logs или переключитесь на GROQ_API_KEY)"
+	case "external":
+		res, ok := m.callExternalAI("username", "test_user", "", "")
+		return prov, ok, res.Reason
+	default:
+		return "local-only", false, "Не задан ни один ключ (GROQ_API_KEY / OPENROUTER_API_KEY / DEEPSEEK_API_KEY / GEMINI_API_KEY)"
 	}
 }
 
@@ -151,35 +198,45 @@ func (m *Moderator) CheckAvatar(imgBytes []byte, mimeType string) models.Moderat
 }
 
 func (m *Moderator) callOpenAICompat(provider, url, apiKey, model, kind, text, mimeType, b64 string) (models.ModerationResult, bool) {
+	res, ok, _ := m.callOpenAICompatDiag(provider, url, apiKey, model, kind, text, mimeType, b64)
+	return res, ok
+}
+
+func (m *Moderator) callOpenAICompatDiag(provider, url, apiKey, model, kind, text, mimeType, b64 string) (models.ModerationResult, bool, string) {
 	systemPrompt := `You are a strict safety moderator for SayMe, a psychological support social network. Reply ONLY with valid JSON: {"allowed": true/false, "reason": "short reason in Russian"}. Reject profanity, slurs (in Russian, Kazakh, English, or translit), hate, violence, NSFW/nudity, self-harm, or admin/moderator impersonation.`
 
 	var userContent any
 	if b64 != "" {
 		userContent = []map[string]any{
-			{"type": "text", "text": "Check this profile avatar image for safety."},
+			{"type": "text", "text": systemPrompt + "\nCheck this profile avatar image for safety. Reply ONLY with JSON."},
 			{"type": "image_url", "image_url": map[string]string{"url": fmt.Sprintf("data:%s;base64,%s", mimeType, b64)}},
 		}
 	} else {
 		userContent = "Check this " + kind + ": " + text
 	}
 
+	msgs := []map[string]any{}
+	if b64 == "" {
+		msgs = append(msgs, map[string]any{"role": "system", "content": systemPrompt})
+	}
+	msgs = append(msgs, map[string]any{"role": "user", "content": userContent})
+
 	payload := map[string]any{
-		"model": model,
-		"messages": []map[string]any{
-			{"role": "system", "content": systemPrompt},
-			{"role": "user", "content": userContent},
-		},
-		"temperature":     0,
-		"response_format": map[string]string{"type": "json_object"},
+		"model":       model,
+		"messages":    msgs,
+		"temperature": 0,
+	}
+	if b64 == "" {
+		payload["response_format"] = map[string]string{"type": "json_object"}
 	}
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return models.ModerationResult{}, false
+		return models.ModerationResult{}, false, err.Error()
 	}
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return models.ModerationResult{}, false
+		return models.ModerationResult{}, false, err.Error()
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
@@ -187,17 +244,18 @@ func (m *Moderator) callOpenAICompat(provider, url, apiKey, model, kind, text, m
 	resp, err := m.httpClient.Do(req)
 	if err != nil {
 		log.Printf("[AI:%s] request failed: %v", provider, err)
-		return models.ModerationResult{}, false
+		return models.ModerationResult{}, false, err.Error()
 	}
 	defer resp.Body.Close()
 
 	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return models.ModerationResult{}, false
+		return models.ModerationResult{}, false, err.Error()
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		log.Printf("[AI:%s] HTTP %d: %s", provider, resp.StatusCode, string(respBytes))
-		return models.ModerationResult{}, false
+		msg := fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(respBytes))
+		log.Printf("[AI:%s] %s", provider, msg)
+		return models.ModerationResult{}, false, msg
 	}
 
 	var oaiResp struct {
@@ -209,24 +267,24 @@ func (m *Moderator) callOpenAICompat(provider, url, apiKey, model, kind, text, m
 	}
 	if err := json.Unmarshal(respBytes, &oaiResp); err != nil || len(oaiResp.Choices) == 0 {
 		log.Printf("[AI:%s] decode error: %v", provider, err)
-		return models.ModerationResult{}, false
+		return models.ModerationResult{}, false, "invalid response format"
 	}
 
 	raw := oaiResp.Choices[0].Message.Content
 	start := strings.Index(raw, "{")
 	end := strings.LastIndex(raw, "}")
 	if start < 0 || end <= start {
-		return models.ModerationResult{}, false
+		return models.ModerationResult{}, false, "model did not return JSON: " + raw
 	}
 	var parsed externalModResponse
 	if err := json.Unmarshal([]byte(raw[start:end+1]), &parsed); err != nil {
-		return models.ModerationResult{}, false
+		return models.ModerationResult{}, false, err.Error()
 	}
 	return models.ModerationResult{
 		Allowed: parsed.Allowed,
 		Reason:  parsed.Reason,
 		Source:  provider,
-	}, true
+	}, true, "OK"
 }
 
 func (m *Moderator) callGemini(kind, text, mimeType, b64 string) (models.ModerationResult, bool) {

@@ -127,6 +127,7 @@ func main() {
 	mux.HandleFunc("/api/reports", api.Reports)
 
 	mux.HandleFunc("/api/admin/action", api.AdminAction)
+	mux.HandleFunc("/api/admin/ai-test", api.AdminAITest)
 
 	mux.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir(uploadDir))))
 

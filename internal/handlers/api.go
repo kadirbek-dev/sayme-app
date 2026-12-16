@@ -52,7 +52,25 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 }
 
 func (api *API) Health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "sayme"})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":     "ok",
+		"service":    "sayme",
+		"aiProvider": api.Moderator.ActiveProvider(),
+		"devMode":    api.DevMode,
+	})
+}
+
+func (api *API) AdminAITest(w http.ResponseWriter, r *http.Request) {
+	if !api.isAdmin(r) {
+		writeErr(w, http.StatusForbidden, "admin access required")
+		return
+	}
+	prov, ok, detail := api.Moderator.TestConnection()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"provider": prov,
+		"ok":       ok,
+		"detail":   detail,
+	})
 }
 
 func (api *API) applyAdminEmailIfMatch(u models.User) models.User {
